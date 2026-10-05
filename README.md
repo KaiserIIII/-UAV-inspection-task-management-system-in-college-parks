@@ -1,53 +1,33 @@
-# Campus UAV Inspection Task Management System
+# Campus UAV Inspection Manager
 
-> A Flask and GaussDB/openGauss application for scheduling campus drone inspections, managing equipment, and tracking abnormalities through repair.
+[简体中文](README_zh.md)
+
+A Flask application for coordinating campus drone inspections, from equipment allocation and task scheduling to abnormality tracking and repair review. The database layer targets GaussDB/openGauss and PostgreSQL-compatible environments.
 
 ## Features
 
-- Dashboard for daily tasks, available drones and batteries, completed work, and pending abnormalities.
+- Dashboard for scheduled tasks, available equipment, completed inspections, and unresolved abnormalities.
 - Drone, battery, pilot, and inspection-area records.
-- Task scheduling with availability, battery-level, pilot-status, and time-conflict checks.
-- Inspection result submission and abnormality classification.
-- Repair records with completion and review status.
-- SQL schema, seed data, and verification queries for GaussDB/openGauss/PostgreSQL-compatible environments.
+- Scheduling checks for equipment availability, battery charge, pilot status, and overlapping assignments.
+- Inspection results linked to abnormality and repair records.
+- SQL schema, sample records, and verification queries.
 
-## Tech stack
+## Run locally
 
-- Python and Flask
-- psycopg2
-- python-dotenv
-- GaussDB, openGauss, or PostgreSQL
-- Server-rendered Jinja templates
-
-## Repository structure
-
-```text
-uav_inspection_gaussdb/
-├── app.py
-├── requirements.txt
-├── README_学校数据库运行说明.md
-├── sql/
-│   ├── schema_gaussdb.sql
-│   ├── seed_gaussdb.sql
-│   └── test_queries.sql
-└── templates/
-```
-
-## Quick start
+From the repository root:
 
 ```bash
-git clone https://github.com/KaiserIIII/-UAV-inspection-task-management-system-in-college-parks.git uav-inspection-manager
-cd uav-inspection-manager/uav_inspection_gaussdb
+cd uav_inspection_gaussdb
 python -m venv .venv
 ```
 
-Activate the virtual environment and install dependencies:
+Activate the environment, then install dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Create a `.env` file without committing it:
+Create a local `.env`:
 
 ```dotenv
 DB_HOST=127.0.0.1
@@ -58,35 +38,27 @@ DB_PASSWORD=your_database_password
 DB_SCHEMA=yy_uav
 ```
 
-Run `sql/schema_gaussdb.sql`, followed by `sql/seed_gaussdb.sql`, in the target database. Optionally run `sql/test_queries.sql` to verify the installation.
-
-Start the application:
+Run `sql/schema_gaussdb.sql`, then `sql/seed_gaussdb.sql` in the database. Use `sql/test_queries.sql` to inspect the initialized records.
 
 ```bash
 python app.py
 ```
 
-Open `http://127.0.0.1:5000`.
+Open <http://127.0.0.1:5000>.
 
-## Business rules implemented
+## Implementation
 
-- A task end time must be later than its start time.
-- A drone must be available.
-- A battery must be available and at least 30% charged.
-- A pilot must be idle.
-- Active task windows cannot overlap for the same drone or pilot.
-- Submitting an abnormal result creates an abnormality record for follow-up.
+| Area | Implementation |
+| --- | --- |
+| Web application | Python, Flask, Jinja templates |
+| Database access | psycopg2, python-dotenv |
+| Data model | Equipment, personnel, tasks, inspection results, abnormalities, repairs |
+| Scheduling rules | End after start; available drone and pilot; available battery with at least 30% charge; no active drone or pilot time conflicts |
 
-## Security notes
+Application code is in [app.py](uav_inspection_gaussdb/app.py); database definitions are in [sql/](uav_inspection_gaussdb/sql/).
 
-This repository is an educational prototype. Before deploying it:
+## Project status
 
-- Replace the Flask development secret and disable debug mode.
-- Hash passwords; the seed data and current schema are not production authentication.
-- Restrict database and Web access to trusted networks.
-- Use a least-privilege database account and keep credentials out of Git.
-- Add CSRF protection, authorization checks, input validation, and production logging.
+This is a database application prototype. Production deployment requires password hashing, CSRF protection, authorization checks, a configured Flask secret, and a production server. Keep database credentials outside version control.
 
-## License
-
-No root license file is currently included. Add an explicit license before redistributing the project or accepting external contributions.
+No project-wide license is currently specified.
