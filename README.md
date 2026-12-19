@@ -38,6 +38,8 @@ DB_PASSWORD=your_database_password
 DB_SCHEMA=yy_uav
 ```
 
+**Use an isolated, disposable database.** The schema script drops existing tables in `yy_uav` before rebuilding them. Ensure that the schema used in all three SQL files matches `DB_SCHEMA`. The application generates a fresh session key on startup unless you configure `FLASK_SECRET_KEY` in your local environment.
+
 Run `sql/schema_gaussdb.sql`, then `sql/seed_gaussdb.sql` in the database. Use `sql/test_queries.sql` to inspect the initialized records.
 
 ```bash
@@ -46,6 +48,12 @@ python app.py
 
 Open <http://127.0.0.1:5000>.
 
+## Test the scheduler
+
+Run `python -m unittest discover -s tests -v` from the repository root. The tests use in-memory SQLite and need no database credentials. They cover overlapping assignments, adjacent slots and reactivating tasks. They do not test database locking.
+
+[Scheduling logic](uav_inspection_gaussdb/scheduling.py) locks the drone, battery and pilot in that order before checking active tasks. Use READ COMMITTED isolation. For concurrency testing, submit two overlapping bookings for the same battery from separate sessions on a disposable PostgreSQL or GaussDB instance and verify only one succeeds.
+
 ## Implementation
 
 | Area | Implementation |
@@ -53,7 +61,7 @@ Open <http://127.0.0.1:5000>.
 | Web application | Python, Flask, Jinja templates |
 | Database access | psycopg2, python-dotenv |
 | Data model | Equipment, personnel, tasks, inspection results, abnormalities, repairs |
-| Scheduling rules | End after start; available drone and pilot; available battery with at least 30% charge; no active drone or pilot time conflicts |
+| Scheduling rules | End after start; available drone and pilot; available battery with at least 30% charge; no overlapping active assignments for any drone, battery or pilot |
 
 Application code is in [app.py](uav_inspection_gaussdb/app.py); database definitions are in [sql/](uav_inspection_gaussdb/sql/).
 

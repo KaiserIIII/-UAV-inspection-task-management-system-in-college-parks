@@ -26,11 +26,11 @@ ORDER BY t.plan_start_time DESC;
 -- 4. 查询待处理异常
 SELECT * FROM abnormal_record WHERE status = '待处理';
 
--- 5. 检查无人机时间冲突示例
--- 假设想安排 UAV001 在 2026-05-04 15:10 到 15:40 执行新任务
+-- 5. 检查资源时间冲突示例
+-- 假设无人机、电池和飞手的编号均为 1，计划在 2026-05-04 15:10 到 15:40 执行新任务
 SELECT *
 FROM inspection_task
-WHERE drone_id = 1
+WHERE (drone_id = 1 OR battery_id = 1 OR pilot_id = 1)
   AND task_status IN ('未开始', '执行中')
   AND plan_start_time < '2026-05-04 15:40:00'
   AND plan_end_time > '2026-05-04 15:10:00';

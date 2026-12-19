@@ -1,43 +1,10 @@
-# 高校园区无人机巡检任务管理系统
+# 在教学环境运行巡检系统
 
-## 一、使用的学校数据库连接也要使用校园内网
+先阅读[本地运行步骤](../README_zh.md)。请使用课程分配的独立测试数据库或本地实例。连接参数以管理员提供的信息为准，如需校园内网，请先确认网络环境。
 
+**建表脚本会删除并重建同名表。** 执行前确认数据库和 schema 属于自己的测试空间。共享数据库中已有数据时，请勿执行初始化脚本。
 
-- 主机：222.27.161.245
-- 端口：15432
-- 数据库：teaching
-
-
-## 二、在 DBeaver 里建表
-
-1. 连接学校 GaussDB。
-2. 新建 SQL 编辑器。
-3. 运行 `schema_gaussdb.sql`。
-4. 再运行 `seed_gaussdb.sql`。
-5. 可运行 `test_queries.sql` 检查数据。
-
-
-## 三、在 PyCharm 编辑器编写里编写并运行
-
-1. 打开本项目文件夹。
-2. 把 `.env` 里的用户名、密码改成你的学校数据库账号。
-
-示例：
-
-```env
-DB_HOST=222.27.161.245
-DB_PORT=15432
-DB_NAME=teaching
-DB_USER=S你的学号
-DB_PASSWORD=你的数据库密码
-DB_SCHEMA=yy_uav
-```
-
-
-3. 浏览器打开：
-
-```text
-http://127.0.0.1:5000
-```
-
-
+1. 在本目录新建本地文件 `.env`。按[配置示例](../README_zh.md)填写主机、端口、数据库、账号和 schema。请勿提交凭据。
+2. 在 DBeaver 中确认 `sql/schema_gaussdb.sql`、`sql/seed_gaussdb.sql`、`sql/test_queries.sql` 的 schema 与 `DB_SCHEMA` 一致。默认值为 `yy_uav`。
+3. 仅在独立的空测试环境中，按上述顺序执行建表、示例数据和检查脚本。
+4. 进入已安装依赖的虚拟环境，在本目录执行 `python app.py`，访问 <http://127.0.0.1:5000>。

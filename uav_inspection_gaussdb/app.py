@@ -1,18 +1,26 @@
 import os
+import secrets
+from contextlib import closing, contextmanager
+
 from flask import Flask, render_template, request, redirect, url_for, flash
 from dotenv import load_dotenv
 import psycopg2
 import psycopg2.extras
 from psycopg2 import sql
 
+if __package__:
+    from .scheduling import ScheduleError, STATUSES, change_status, create_task
+else:
+    from scheduling import ScheduleError, STATUSES, change_status, create_task
+
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = "uav-inspection-demo-key"
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 
 def get_conn():
-    conn = psycopg2.connect(
+    return psycopg2.connect(
         host=os.getenv("DB_HOST", "127.0.0.1"),
         port=os.getenv("DB_PORT", "5432"),
         dbname=os.getenv("DB_NAME", "teaching"),
@@ -20,32 +28,32 @@ def get_conn():
         password=os.getenv("DB_PASSWORD", ""),
         cursor_factory=psycopg2.extras.RealDictCursor
     )
-    schema = os.getenv("DB_SCHEMA", "").strip()
-    if schema:
-        with conn.cursor() as cur:
-            cur.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
-    return conn
+
+
+@contextmanager
+def transaction():
+    with closing(get_conn()) as conn, conn, conn.cursor() as cur:
+        schema = os.getenv("DB_SCHEMA", "").strip()
+        if schema:
+            cur.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(schema)))
+        yield cur
 
 
 def query_all(sql_text, params=None):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql_text, params or ())
-            return cur.fetchall()
+    with transaction() as cur:
+        cur.execute(sql_text, params or ())
+        return cur.fetchall()
 
 
 def query_one(sql_text, params=None):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql_text, params or ())
-            return cur.fetchone()
+    with transaction() as cur:
+        cur.execute(sql_text, params or ())
+        return cur.fetchone()
 
 
 def execute(sql_text, params=None):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql_text, params or ())
-        conn.commit()
+    with transaction() as cur:
+        cur.execute(sql_text, params or ())
 
 
 @app.route("/")
@@ -166,61 +174,13 @@ def areas():
 @app.route("/tasks", methods=["GET", "POST"])
 def tasks():
     if request.method == "POST":
-        area_id = request.form["area_id"]
-        drone_id = request.form["drone_id"]
-        battery_id = request.form["battery_id"]
-        pilot_id = request.form["pilot_id"]
-        start_time = request.form["plan_start_time"].replace("T", " ")
-        end_time = request.form["plan_end_time"].replace("T", " ")
-
-        if end_time <= start_time:
-            flash("结束时间必须晚于开始时间")
-            return redirect(url_for("tasks"))
-
-        drone = query_one("SELECT * FROM drone WHERE drone_id=%s", (drone_id,))
-        if not drone or drone["status"] != "可用":
-            flash("该无人机不是可用状态，不能安排任务")
-            return redirect(url_for("tasks"))
-
-        battery = query_one("SELECT * FROM battery WHERE battery_id=%s", (battery_id,))
-        if not battery or battery["status"] != "可用" or battery["power_level"] < 30:
-            flash("该电池不可用或电量低于30%，不能安排任务")
-            return redirect(url_for("tasks"))
-
-        pilot = query_one("SELECT * FROM pilot WHERE pilot_id=%s", (pilot_id,))
-        if not pilot or pilot["status"] != "空闲":
-            flash("该飞手不是空闲状态，不能安排任务")
-            return redirect(url_for("tasks"))
-
-        drone_conflict = query_one("""
-            SELECT task_id FROM inspection_task
-            WHERE drone_id=%s
-              AND task_status IN ('未开始', '执行中')
-              AND plan_start_time < %s
-              AND plan_end_time > %s
-            LIMIT 1
-        """, (drone_id, end_time, start_time))
-        if drone_conflict:
-            flash(f"无人机时间冲突，已存在任务编号：{drone_conflict['task_id']}")
-            return redirect(url_for("tasks"))
-
-        pilot_conflict = query_one("""
-            SELECT task_id FROM inspection_task
-            WHERE pilot_id=%s
-              AND task_status IN ('未开始', '执行中')
-              AND plan_start_time < %s
-              AND plan_end_time > %s
-            LIMIT 1
-        """, (pilot_id, end_time, start_time))
-        if pilot_conflict:
-            flash(f"飞手时间冲突，已存在任务编号：{pilot_conflict['task_id']}")
-            return redirect(url_for("tasks"))
-
-        execute("""
-            INSERT INTO inspection_task(area_id, drone_id, battery_id, pilot_id, plan_start_time, plan_end_time, task_status)
-            VALUES(%s, %s, %s, %s, %s, %s, '未开始')
-        """, (area_id, drone_id, battery_id, pilot_id, start_time, end_time))
-        flash("巡检任务添加成功")
+        try:
+            with transaction() as cur:
+                create_task(cur, request.form)
+        except ScheduleError as error:
+            flash(str(error))
+        else:
+            flash("巡检任务添加成功")
         return redirect(url_for("tasks"))
 
     rows = query_all("""
@@ -237,13 +197,19 @@ def tasks():
     batteries = query_all("SELECT battery_id, battery_code, power_level, status FROM battery ORDER BY battery_id")
     pilots = query_all("SELECT pilot_id, pilot_name, status FROM pilot ORDER BY pilot_id")
 
-    return render_template("tasks.html", tasks=rows, areas=areas, drones=drones, batteries=batteries, pilots=pilots)
+    return render_template("tasks.html", tasks=rows, areas=areas, drones=drones,
+                           batteries=batteries, pilots=pilots, statuses=STATUSES)
 
 
 @app.route("/task/status/<int:task_id>", methods=["POST"])
 def update_task_status(task_id):
-    execute("UPDATE inspection_task SET task_status=%s WHERE task_id=%s", (request.form["task_status"], task_id))
-    flash("任务状态已更新")
+    try:
+        with transaction() as cur:
+            change_status(cur, task_id, request.form.get("task_status"))
+    except ScheduleError as error:
+        flash(str(error))
+    else:
+        flash("任务状态已更新")
     return redirect(url_for("tasks"))
 
 
@@ -316,4 +282,4 @@ def add_repair(abnormal_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run()
